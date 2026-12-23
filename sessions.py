@@ -39,7 +39,7 @@ df = pd.read_sql_query("SELECT * FROM sessions", connection) # read the database
 class Session:
 
     def __init__(self, startDate, startTime, length, reflection, goal, progress, cum_goal_time):
-        self.startdate = startDate
+        self.startDate = startDate
         self.startTime = startTime
         self.length = length
         self.reflection = reflection
@@ -86,9 +86,13 @@ class Session:
              writer = csv.DictWriter(file, fieldnames=["startDate", "startTime", "length", "reflection", "goal", "progress"])
              writer.writerow({"startDate": self.startDate, "startTime": self.startTime, "length": self.length, "reflection": self.reflection, "goal": self.goal, "progress": self.progress})
 
-        self.cum_goal_time = cursor.execute("SELECT COALESCE(SUM(length), 0) FROM sessions WHERE goal = ?", (self.goal,)).fetchone()[0] + self.length # fetch the cumulative time for the given goal
+        self.save(connection)
 
-        cursor.execute("INSERT INTO sessions (startDate, startTime, length, reflection, goal, progress, cum_goal_time) VALUES (?, ?, ?, ?, ?, ?, ?)", (self.startDate, self.startTime, self.length, self.reflection, self.goal, self.progress, self.cum_goal_time))
+    def save(self, connection): # save the session to the database
+
+        self.cum_goal_time = connection.execute("SELECT COALESCE(SUM(length), 0) FROM sessions WHERE goal = ?", (self.goal,)).fetchone()[0] + self.length # fetch the cumulative time for the given goal
+
+        connection.execute("INSERT INTO sessions (startDate, startTime, length, reflection, goal, progress, cum_goal_time) VALUES (?, ?, ?, ?, ?, ?, ?)", (self.startDate, self.startTime, self.length, self.reflection, self.goal, self.progress, self.cum_goal_time))
         connection.commit() # commit changes to the database
 
 #############################################################################################################################################
