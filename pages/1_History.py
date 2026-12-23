@@ -1,3 +1,4 @@
+# History page: a table of every session, oldest first
 import streamlit as st
 import sqlite3
 import pandas as pd
