@@ -12,8 +12,6 @@ connection = sqlite3.connect("sessionHistory.db")
 
 cursor = connection.cursor()
 
-df = pd.read_sql_query("SELECT * FROM sessions", connection) # read the database into a pandas dataframe
-
 #############################################################################################################################################
 
 cursor.execute("""CREATE TABLE IF NOT EXISTS sessions (
@@ -22,7 +20,8 @@ cursor.execute("""CREATE TABLE IF NOT EXISTS sessions (
    length REAL,
    reflection TEXT,
    goal TEXT,
-   progress REAL
+   progress REAL, 
+    cum_goal_time REAL
 )""")
 
 cursor.execute("""CREATE TABLE IF NOT EXISTS goals (
@@ -30,6 +29,8 @@ cursor.execute("""CREATE TABLE IF NOT EXISTS goals (
         objective TEXT,
         resources LIST
     )""")
+
+df = pd.read_sql_query("SELECT * FROM sessions", connection) # read the database into a pandas dataframe
 
 #############################################################################################################################################
 
@@ -85,7 +86,7 @@ class Session:
              writer = csv.DictWriter(file, fieldnames=["startDate", "startTime", "length", "reflection", "goal", "progress"])
              writer.writerow({"startDate": self.startDate, "startTime": self.startTime, "length": self.length, "reflection": self.reflection, "goal": self.goal, "progress": self.progress})
 
-        self.cum_goal_time = cursor.execute("SELECT SUM(length) FROM sessions WHERE goal = ?", (self.goal,)).fetchone()[0] + self.length# fetch the cumulative time for the given goal
+        self.cum_goal_time = cursor.execute("SELECT COALESCE(SUM(length), 0) FROM sessions WHERE goal = ?", (self.goal,)).fetchone()[0] + self.length # fetch the cumulative time for the given goal
 
         cursor.execute("INSERT INTO sessions (startDate, startTime, length, reflection, goal, progress, cum_goal_time) VALUES (?, ?, ?, ?, ?, ?, ?)", (self.startDate, self.startTime, self.length, self.reflection, self.goal, self.progress, self.cum_goal_time))
         connection.commit() # commit changes to the database
