@@ -31,6 +31,34 @@ def established_goals(connection): # titles of all the goals that have been crea
     return [row[0] for row in connection.execute("SELECT title FROM goals WHERE TRIM(title) != '' ORDER BY rowid")]
 
 
+# ---------- shared by the Home and History pages ----------
+
+def format_time(seconds): # e.g. 5 -> 5s, 65 -> 1m 5s, 3605 -> 1h 0m 5s
+    seconds = int(round(seconds))
+    # // gives whole units, % gives the remainder
+    hours, minutes, seconds = seconds // 3600, seconds % 3600 // 60, seconds % 60
+    if hours: # minutes are always shown after hours, even if there are 0
+        return f"{hours}h {minutes}m {seconds}s"
+    if minutes:
+        return f"{minutes}m {seconds}s"
+    return f"{seconds}s"
+
+
+def show_evidence(evidence): # show each evidence file on the page, in the right kind of viewer
+    for file in evidence:
+        st.text(file["name"])
+        ending = os.path.splitext(file["path"])[1][1:] # e.g. evidence/abc.mp3 -> mp3
+
+        if not os.path.exists(file["path"]):
+            st.warning("This file is missing from the evidence folder.")
+        elif ending in EVIDENCE_TYPES["audio"]:
+            st.audio(file["path"])
+        elif ending in EVIDENCE_TYPES["image"]:
+            st.image(file["path"])
+        else:
+            st.video(file["path"])
+
+
 connection = connect()
 
 cursor = connection.cursor()

@@ -2,10 +2,11 @@
 
 # Streamlit reruns this whole file from top to bottom on every interaction,
 # so normal variables are reset each time
+import ast
 import time
 import streamlit as st
 import pandas as pd
-from sessions import EVIDENCE_TYPES, Session, connect, established_goals, store_evidence
+from sessions import EVIDENCE_TYPES, Session, connect, established_goals, format_time, show_evidence, store_evidence
 
 # a new connection is opened on every run, because an SQLite connection
 # can only be used in the thread that created it
@@ -19,7 +20,7 @@ dataframe = pd.read_sql_query("SELECT * FROM sessions", connection)
 st.write("# Welcome!")
 
 # session_state is a dictionary-like store that survives reruns (one per browser tab)
-# stage goes: "idle" -> "running" -> back to "idle" once the session is saved
+# stage goes: "idle" -> "running" -> back to "idle" once the session is saved or cancelled
 if "stage" not in st.session_state:
     st.session_state.stage = "idle"
 
@@ -34,8 +35,32 @@ def stopwatch(): # show the time since the session started, as hours:minutes:sec
     st.metric("Session time", f"{seconds // 3600:02}:{seconds % 3600 // 60:02}:{seconds % 60:02}")
 
 
+def get_last_session(): # the most recently saved session, or None if there are no sessions
+    # rowid goes up with each saved session, so the highest one is the most recent
+    return connection.execute("SELECT startDate, startTime, goal, length, reflection, progress, cum_goal_time, evidence FROM sessions ORDER BY rowid DESC LIMIT 1").fetchone()
+
+
+def show_details(session): # show each detail of a session, one below the other
+    date, start_time, goal, length, reflection, progress, cum_goal_time, evidence = session
+    details = {
+        "Date": date,
+        "Time": start_time,
+        "Goal": goal,
+        "Length": format_time(length),
+        "Reflection": reflection or "None",
+        # early sessions were saved without progress or cumulative time
+        "Progress": "Not recorded" if progress is None else f"{progress:g}%", # :g removes unneeded decimals
+        "Cumulative goal time": "Not recorded" if cum_goal_time is None else format_time(cum_goal_time),
+    }
+    for label, value in details.items():
+        # gap=None removes the space between a label and its value, so each pair sits close together
+        with st.container(gap=None):
+            st.caption(label) # small grey text
+            st.text(value)
+
+
 # st.success shows a green box; pop() also removes the message from the store
-if "saved_message" in st.session_state: # show the message once after saving
+if "saved_message" in st.session_state: # show the message once after saving or cancelling
     st.success(st.session_state.pop("saved_message"))
 
 # sessions can only be saved under goals that have been created on the goals page
@@ -87,9 +112,24 @@ if st.session_state.stage == "running":
             st.session_state.earlier_evidence = []
             st.rerun()
 
+    # put the End and Cancel buttons side by side
+    end_column, cancel_column = st.columns(2)
+
+    # ---------- cancelling the session ----------
+    # a popover is a small box that opens when clicked, used here to ask for confirmation
+    with cancel_column.popover("✖ Cancel Session"):
+        st.write("Discard this session? Nothing will be saved.")
+        if st.button("Yes, discard it"):
+            st.session_state.saved_message = "Session cancelled. Nothing was saved."
+            st.session_state.stage = "idle"
+            # forget the uploaded files too, so they aren't added to the next session
+            st.session_state.earlier_evidence = []
+            st.session_state.current_evidence = []
+            st.rerun()
+
     # ---------- ending and saving the session ----------
     # st.button returns True only on the rerun caused by clicking it
-    if st.button("End Session ■"):
+    if end_column.button("■ End Session"):
         if not goal:
             # red message; the session keeps running
             st.error("Please choose a goal before ending the session.")
@@ -114,12 +154,49 @@ if st.session_state.stage == "running":
             st.rerun()
 
 # ---------- no session is running ----------
-elif not goals:
-    st.info("Create a goal on the Goals page before starting a session.")
 else:
-    st.write("Start a session by clicking the button below.")
-    if st.button("Start Session ▶"):
-        st.session_state.start = time.time()
-        st.session_state.draft = {"goal": None, "reflection": "", "progress": 0} # empty inputs
-        st.session_state.stage = "running"
-        st.rerun()
+    last_session = get_last_session()
+
+    # two equal columns: the start button and evidence on the left, the last session's details on the right
+    start_column, details_column = st.columns(2)
+
+    with start_column:
+        # card for starting a session
+        # a container groups elements together; border=True draws the card around them
+        with st.container(border=True):
+            if not goals:
+                st.info("Create a goal on the Goals page before starting a session.")
+            else:
+                st.write("Start a session by clicking the button below.")
+                # Streamlit has no setting for text size, so this uses CSS (the language that styles web pages)
+                # .st-key-start_button only matches the button with key="start_button"
+                # padding is the space around the text; 1rem is the normal text size
+                st.html("""<style>
+                    .st-key-start_button button { padding: 1rem; }
+                    .st-key-start_button button p { font-size: 1.5rem; }
+                </style>""")
+                # width="stretch" makes the button fill the card
+                if st.button("▶ Start Session", key="start_button", width="stretch"):
+                    st.session_state.start = time.time()
+                    st.session_state.draft = {"goal": None, "reflection": "", "progress": 0} # empty inputs
+                    st.session_state.stage = "running"
+                    st.rerun()
+
+        # card for the last session's evidence
+        if last_session:
+            with st.container(border=True):
+                st.write("### Last session's evidence")
+                # evidence is the last value; it is stored as text, and literal_eval turns it back into a list
+                evidence = ast.literal_eval(last_session[-1] or "[]")
+                if evidence:
+                    show_evidence(evidence)
+                else:
+                    st.text("None")
+
+    # card for the last session's details
+    with details_column.container(border=True):
+        st.write("### Last session")
+        if last_session:
+            show_details(last_session)
+        else:
+            st.info("No sessions saved yet.")

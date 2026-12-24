@@ -1,20 +1,8 @@
 # History page: a table of every session, oldest first, and the evidence added to them
 import ast
-import os
 import pandas as pd
 import streamlit as st
-from sessions import EVIDENCE_TYPES, connect, established_goals
-
-
-def format_time(seconds): # e.g. 5 -> 5s, 65 -> 1m 5s, 3605 -> 1h 0m 5s
-    seconds = int(round(seconds))
-    # // gives whole units, % gives the remainder
-    hours, minutes, seconds = seconds // 3600, seconds % 3600 // 60, seconds % 60
-    if hours: # minutes are always shown after hours, even if there are 0
-        return f"{hours}h {minutes}m {seconds}s"
-    if minutes:
-        return f"{minutes}m {seconds}s"
-    return f"{seconds}s"
+from sessions import connect, established_goals, format_time, show_evidence
 
 
 def format_date(date): # e.g. Dec 7 2026
@@ -75,16 +63,4 @@ else:
     # the options are ids; format_func displays each one as its date, time and goal
     session_id = st.selectbox("Session", list(sessions), format_func=lambda id: f"{sessions[id]['startDate']}, {sessions[id]['startTime']} - {sessions[id]['goal']}")
 
-    for file in sessions[session_id]["evidence"]:
-        st.text(file["name"])
-        ending = os.path.splitext(file["path"])[1][1:] # e.g. evidence/abc.mp3 -> mp3
-
-        # show the file in the right kind of viewer
-        if not os.path.exists(file["path"]):
-            st.warning("This file is missing from the evidence folder.")
-        elif ending in EVIDENCE_TYPES["audio"]:
-            st.audio(file["path"])
-        elif ending in EVIDENCE_TYPES["image"]:
-            st.image(file["path"])
-        else:
-            st.video(file["path"])
+    show_evidence(sessions[session_id]["evidence"])
