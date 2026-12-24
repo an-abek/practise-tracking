@@ -4,11 +4,21 @@ import time
 import csv
 import statistics
 # import flet as ft
+import os
 import re
 import sqlite3
+import uuid
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+
+# file types accepted as evidence; browsers can show or play these
+EVIDENCE_TYPES = {
+    "audio": ["mp3", "wav", "m4a", "ogg", "flac"],
+    "image": ["png", "jpg", "jpeg", "gif", "webp"],
+    "video": ["mp4", "mov", "m4v", "webm"],
+}
+
 
 def connect(): # open the database; every file that changes sessions or goals should use this
     connection = sqlite3.connect("sessionHistory.db")
@@ -45,6 +55,10 @@ cursor.execute("""CREATE TABLE IF NOT EXISTS goals (
         resources LIST
     )""")
 
+# add the evidence column to databases created before evidence existed
+if "evidence" not in [column[1] for column in cursor.execute("PRAGMA table_info(sessions)")]:
+    cursor.execute("ALTER TABLE sessions ADD COLUMN evidence TEXT")
+
 # titles must be unique, so that each session refers to exactly one goal
 cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS goal_titles ON goals(title)")
 
@@ -63,10 +77,24 @@ def choose_goal(prompt): # keep asking until an established goal is entered
         goal = input("That goal doesn't exist. " + prompt)
     return goal
 
+# copy uploaded files into the evidence folder
+# returns a list of dictionaries, each with the original name and where the file was stored
+def store_evidence(uploads):
+    evidence = []
+    for upload in uploads:
+        os.makedirs("evidence", exist_ok=True)
+        # a random name, so files with the same name never replace each other
+        extension = os.path.splitext(upload.name)[1].lower()
+        path = f"evidence/{uuid.uuid4().hex}{extension}"
+        with open(path, "wb") as file: # wb = write bytes, as these aren't text files
+            file.write(upload.getbuffer())
+        evidence.append({"name": upload.name, "path": path})
+    return evidence
+
 # one practice session
 class Session:
 
-    def __init__(self, startDate, startTime, length, reflection, goal, progress, cum_goal_time):
+    def __init__(self, startDate, startTime, length, reflection, goal, progress, cum_goal_time, evidence=None):
         self.startDate = startDate
         self.startTime = startTime
         self.length = length
@@ -74,6 +102,7 @@ class Session:
         self.goal = goal
         self.progress = progress
         self.cum_goal_time = cum_goal_time
+        self.evidence = evidence or [] # optional; a list made by store_evidence
 
     # terminal version: ask for the details, then save to the csv file and the database
     def session(self): # time a session
@@ -124,7 +153,8 @@ class Session:
         # COALESCE gives 0 instead of None when the goal has no earlier sessions
         self.cum_goal_time = connection.execute("SELECT COALESCE(SUM(length), 0) FROM sessions WHERE goal = ?", (self.goal,)).fetchone()[0] + self.length # fetch the cumulative time for the given goal
 
-        connection.execute("INSERT INTO sessions (startDate, startTime, length, reflection, goal, progress, cum_goal_time) VALUES (?, ?, ?, ?, ?, ?, ?)", (self.startDate, self.startTime, self.length, self.reflection, self.goal, self.progress, self.cum_goal_time))
+        # only the names and paths of the evidence are stored here, as text; the files are in the evidence folder
+        connection.execute("INSERT INTO sessions (startDate, startTime, length, reflection, goal, progress, cum_goal_time, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (self.startDate, self.startTime, self.length, self.reflection, self.goal, self.progress, self.cum_goal_time, str(self.evidence)))
         connection.commit() # commit changes to the database
 
 #############################################################################################################################################
